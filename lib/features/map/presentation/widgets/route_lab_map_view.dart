@@ -10,6 +10,7 @@ import '../../../../core/design_system/app_spacing.dart';
 import '../../../../core/design_system/app_theme_extensions.dart';
 import '../../../../core/geo/geo_point.dart';
 import '../../../routing/domain/entities/algorithm_benchmark_result.dart';
+import '../../../routing/domain/entities/route_trace_segment.dart';
 import '../../../routing/domain/entities/routing_algorithm_type.dart';
 import '../../../routing/presentation/controllers/routing_controller.dart';
 import '../controllers/map_controller.dart';
@@ -35,7 +36,7 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
   Timer? _traceTimer;
   var _traceGeneration = 0;
   final _workers = <Worker>[];
-  Line? _traceLine;
+  Object? _lastCameraSignature;
 
   RouteMapController get _mapController => Get.find<RouteMapController>();
   RoutingController get _routingController => Get.find<RoutingController>();
@@ -86,6 +87,7 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
           },
           onStyleLoadedCallback: () {
             _isStyleLoaded = true;
+            _syncTrafficLayerVisibility();
             _refreshAnnotations(force: true);
           },
           onMapClick: (_, latLng) => _select(latLng),
@@ -136,11 +138,14 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
       _mapController.state.value.start?.nodeId,
       _mapController.state.value.destination?.nodeId,
       _routingController.state.value.report?.id,
+      _mapController.state.value.isTrafficVisible,
     );
     if (!force && signature == _lastAnnotationSignature) {
       return;
     }
     _lastAnnotationSignature = signature;
+    _syncTrafficLayerVisibility();
+    _fitRouteIfNeeded();
     _replaceAnnotations(controller);
   }
 
@@ -150,29 +155,10 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
     final semantic = Theme.of(context).extension<RouteLabSemanticColors>()!;
     final mapState = _mapController.state.value;
     final report = _routingController.state.value.report;
-    _traceLine = null;
     await controller.clearLines();
     await controller.clearCircles();
 
     final routeResults = report?.results ?? const [];
-    for (final result in routeResults) {
-      final geometry = [
-        for (final point in result.representativeRoute.coordinates)
-          LatLng(point.latitude, point.longitude),
-      ];
-      if (geometry.length < 2) {
-        continue;
-      }
-      await controller.addLine(
-        LineOptions(
-          geometry: geometry,
-          lineColor: _hex(result.algorithm.routeColor(semantic)),
-          lineWidth: 6,
-          lineOpacity: 0.9,
-        ),
-      );
-    }
-
     await _addEndpointCircle(
       controller: controller,
       point: mapState.start?.snappedCoordinate,
@@ -184,11 +170,23 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
       color: semantic.pointDestination,
     );
 
+    final traceResult = routeResults.firstOrNull;
+    if (traceResult == null ||
+        traceResult.representativeRoute.searchTraceSegments.isEmpty) {
+      await _drawRoutes(
+        controller: controller,
+        generation: generation,
+        semantic: semantic,
+        results: routeResults,
+      );
+      return;
+    }
     _animateSearchTrace(
       controller: controller,
       generation: generation,
       semantic: semantic,
-      result: routeResults.isEmpty ? null : routeResults.first,
+      result: traceResult,
+      routeResults: routeResults,
     );
   }
 
@@ -196,21 +194,15 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
     required MapLibreMapController controller,
     required int generation,
     required RouteLabSemanticColors semantic,
-    required AlgorithmBenchmarkResult? result,
+    required AlgorithmBenchmarkResult result,
+    required List<AlgorithmBenchmarkResult> routeResults,
   }) {
-    if (result == null) {
-      return;
-    }
-    final trace = result.representativeRoute.searchTraceCoordinates;
-    if (trace.length < 2) {
-      return;
-    }
+    final trace = result.representativeRoute.searchTraceSegments;
 
-    final color = _hex(result.algorithm.routeColor(semantic));
-    final animatedGeometry = <LatLng>[];
+    final batchSize = max(12, (trace.length / 90).ceil());
     var index = 0;
     var isUpdating = false;
-    _traceTimer = Timer.periodic(const Duration(milliseconds: 90), (
+    _traceTimer = Timer.periodic(const Duration(milliseconds: 55), (
       timer,
     ) async {
       if (!mounted || generation != _traceGeneration || controller.isDisposed) {
@@ -221,32 +213,130 @@ final class _RouteLabMapViewState extends State<RouteLabMapView> {
         return;
       }
       isUpdating = true;
-      final end = (index + 80).clamp(0, trace.length);
-      animatedGeometry.addAll(
-        trace
-            .getRange(index, end)
-            .map((point) => LatLng(point.latitude, point.longitude)),
-      );
+      final end = (index + batchSize).clamp(0, trace.length);
+      final batch = trace.getRange(index, end);
       index = end;
-      if (animatedGeometry.length >= 2) {
-        final options = LineOptions(
-          geometry: List<LatLng>.of(animatedGeometry),
-          lineColor: color,
-          lineWidth: 3,
-          lineOpacity: 0.35,
-        );
-        final line = _traceLine;
-        if (line == null) {
-          _traceLine = await controller.addLine(options);
-        } else {
-          await controller.updateLine(line, options);
-        }
+      if (batch.isNotEmpty) {
+        await controller.addLines([
+          for (final segment in batch)
+            LineOptions(
+              geometry: [
+                LatLng(segment.from.latitude, segment.from.longitude),
+                LatLng(segment.to.latitude, segment.to.longitude),
+              ],
+              lineColor: _hex(
+                segment.frontier == RouteTraceFrontier.source
+                    ? semantic.pointStart
+                    : semantic.pointDestination,
+              ),
+              lineWidth: 5,
+              lineOpacity: 0.78,
+            ),
+        ]);
       }
       isUpdating = false;
       if (index >= trace.length) {
         timer.cancel();
+        await _drawRoutes(
+          controller: controller,
+          generation: generation,
+          semantic: semantic,
+          results: routeResults,
+        );
       }
     });
+  }
+
+  Future<void> _drawRoutes({
+    required MapLibreMapController controller,
+    required int generation,
+    required RouteLabSemanticColors semantic,
+    required List<AlgorithmBenchmarkResult> results,
+  }) async {
+    if (!mounted || generation != _traceGeneration || controller.isDisposed) {
+      return;
+    }
+    for (final result in results) {
+      final geometry = [
+        for (final point in result.representativeRoute.coordinates)
+          LatLng(point.latitude, point.longitude),
+      ];
+      if (geometry.length < 2) continue;
+      await controller.addLine(
+        LineOptions(
+          geometry: geometry,
+          lineColor: _hex(result.algorithm.routeColor(semantic)),
+          lineWidth: 9,
+          lineOpacity: 1,
+        ),
+      );
+    }
+  }
+
+  Future<void> _syncTrafficLayerVisibility() async {
+    final controller = _controller;
+    if (controller == null ||
+        !_isStyleLoaded ||
+        !widget.config.hasTomTomApiKey) {
+      return;
+    }
+    final visible = _mapController.state.value.isTrafficVisible;
+    try {
+      final layerIds = await controller.getLayerIds();
+      for (final value in layerIds) {
+        final layerId = value.toString();
+        if (layerId.toLowerCase().contains('traffic')) {
+          await controller.setLayerVisibility(layerId, visible);
+        }
+      }
+    } on Object {
+      // A custom style may not expose traffic layers; routing remains usable.
+    }
+  }
+
+  Future<void> _fitRouteIfNeeded() async {
+    final controller = _controller;
+    final mapState = _mapController.state.value;
+    if (controller == null || !_isStyleLoaded) return;
+    final signature = Object.hash(
+      mapState.start?.nodeId,
+      mapState.destination?.nodeId,
+      _routingController.state.value.report?.id,
+    );
+    if (signature == _lastCameraSignature) return;
+    _lastCameraSignature = signature;
+
+    final points = <GeoPoint>[
+      if (mapState.start case final start?) start.snappedCoordinate,
+      if (mapState.destination case final destination?)
+        destination.snappedCoordinate,
+      ...?_routingController
+          .state
+          .value
+          .report
+          ?.results
+          .firstOrNull
+          ?.representativeRoute
+          .coordinates,
+    ];
+    if (points.length < 2) return;
+    final minLat = points.map((point) => point.latitude).reduce(min);
+    final maxLat = points.map((point) => point.latitude).reduce(max);
+    final minLon = points.map((point) => point.longitude).reduce(min);
+    final maxLon = points.map((point) => point.longitude).reduce(max);
+    await controller.animateCamera(
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(
+          southwest: LatLng(minLat, minLon),
+          northeast: LatLng(maxLat, maxLon),
+        ),
+        left: 56,
+        top: 210,
+        right: 56,
+        bottom: 180,
+      ),
+      duration: const Duration(milliseconds: 500),
+    );
   }
 
   Future<void> _addEndpointCircle({

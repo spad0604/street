@@ -18,6 +18,7 @@ void routingWorkerMain(SendPort readyPort) {
   final port = ReceivePort();
   readyPort.send(port.sendPort);
   CsrRoutingGraph? graph;
+  Uint8List? routableNodes;
 
   port.listen((Object? message) {
     final request = Map<String, Object?>.from(message! as Map);
@@ -37,10 +38,12 @@ void routingWorkerMain(SendPort readyPort) {
           graph = _parseGraph(
             Map<String, Object?>.from(request['payload']! as Map),
           );
+          routableNodes = _largestStronglyConnectedComponent(graph!);
           payload = _graphInfo(graph!);
         case 'snapPoint':
           payload = _snapPoint(
             graph: graph!,
+            routableNodes: routableNodes!,
             payload: Map<String, Object?>.from(request['payload']! as Map),
           );
         case 'benchmark':
@@ -64,6 +67,76 @@ void routingWorkerMain(SendPort readyPort) {
       });
     }
   });
+}
+
+Uint8List _largestStronglyConnectedComponent(CsrRoutingGraph graph) {
+  final reverse = List<List<int>>.generate(graph.nodeCount, (_) => <int>[]);
+  for (var node = 0; node < graph.nodeCount; node++) {
+    for (
+      var edge = graph.firstOutgoingEdge(node);
+      edge < graph.outgoingEdgeEnd(node);
+      edge++
+    ) {
+      reverse[graph.edgeTarget(edge)].add(node);
+    }
+  }
+
+  final visited = Uint8List(graph.nodeCount);
+  final order = <int>[];
+  for (var start = 0; start < graph.nodeCount; start++) {
+    if (visited[start] != 0) continue;
+    final nodes = <int>[start];
+    final nextEdges = <int>[graph.firstOutgoingEdge(start)];
+    visited[start] = 1;
+    while (nodes.isNotEmpty) {
+      final node = nodes.last;
+      final edge = nextEdges.last;
+      if (edge < graph.outgoingEdgeEnd(node)) {
+        nextEdges[nextEdges.length - 1] = edge + 1;
+        final target = graph.edgeTarget(edge);
+        if (visited[target] == 0) {
+          visited[target] = 1;
+          nodes.add(target);
+          nextEdges.add(graph.firstOutgoingEdge(target));
+        }
+      } else {
+        order.add(node);
+        nodes.removeLast();
+        nextEdges.removeLast();
+      }
+    }
+  }
+
+  final component = Int32List(graph.nodeCount)
+    ..fillRange(0, graph.nodeCount, -1);
+  final sizes = <int>[];
+  for (final start in order.reversed) {
+    if (component[start] >= 0) continue;
+    final componentId = sizes.length;
+    var size = 0;
+    final stack = <int>[start];
+    component[start] = componentId;
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      size++;
+      for (final target in reverse[node]) {
+        if (component[target] < 0) {
+          component[target] = componentId;
+          stack.add(target);
+        }
+      }
+    }
+    sizes.add(size);
+  }
+
+  var largestId = 0;
+  for (var index = 1; index < sizes.length; index++) {
+    if (sizes[index] > sizes[largestId]) largestId = index;
+  }
+  return Uint8List.fromList([
+    for (final componentId in component)
+      if (componentId == largestId) 1 else 0,
+  ]);
 }
 
 CsrRoutingGraph _parseGraph(Map<String, Object?> payload) {
@@ -93,6 +166,7 @@ List<int> _intList(Object? value) {
 
 Map<String, Object?> _snapPoint({
   required CsrRoutingGraph graph,
+  required Uint8List routableNodes,
   required Map<String, Object?> payload,
 }) {
   final point = GeoPoint(
@@ -102,6 +176,7 @@ Map<String, Object?> _snapPoint({
   var bestNode = 0;
   var bestDistance = double.infinity;
   for (var node = 0; node < graph.nodeCount; node++) {
+    if (routableNodes[node] == 0) continue;
     final candidate = GeoPoint(
       latitude: graph.nodeLatitude(node),
       longitude: graph.nodeLongitude(node),
@@ -220,8 +295,15 @@ Map<String, Object?> _routePathMap(RoutePath route) {
     'algorithm': route.algorithm.name,
     'nodeIds': route.nodeIds,
     'coordinates': [for (final point in route.coordinates) _pointMap(point)],
-    'searchTraceCoordinates': [
-      for (final point in route.searchTraceCoordinates) _pointMap(point),
+    'searchTraceSegments': [
+      for (final segment in route.searchTraceSegments)
+        <String, Object?>{
+          'fromNodeId': segment.fromNodeId,
+          'toNodeId': segment.toNodeId,
+          'frontier': segment.frontier.name,
+          'from': _pointMap(segment.from),
+          'to': _pointMap(segment.to),
+        },
     ],
     'metrics': _metricsMap(route.metrics),
   };

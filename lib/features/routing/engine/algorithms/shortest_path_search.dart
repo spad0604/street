@@ -5,6 +5,7 @@ import '../../../../core/geo/geo_math.dart';
 import '../../../../core/geo/geo_point.dart';
 import '../../domain/entities/route_metrics.dart';
 import '../../domain/entities/route_path.dart';
+import '../../domain/entities/route_trace_segment.dart';
 import '../../domain/entities/routing_algorithm_type.dart';
 import '../../domain/entities/routing_cost_mode.dart';
 import '../graph/routing_graph.dart';
@@ -28,6 +29,7 @@ final class ShortestPathSearch {
     required EdgeWeightProvider weights,
     required int sourceNodeId,
     required int targetNodeId,
+    bool captureTrace = true,
   }) {
     final stopwatch = Stopwatch()..start();
     final distances = Float64List(graph.nodeCount);
@@ -44,7 +46,7 @@ final class ShortestPathSearch {
     var relaxed = 0;
     var pushes = 1;
     var pops = 0;
-    final searchTraceNodeIds = <int>[];
+    final searchTraceSegments = <RouteTraceSegment>[];
 
     distances[sourceNodeId] = 0;
     heap.push(
@@ -74,8 +76,22 @@ final class ShortestPathSearch {
       }
 
       visited++;
-      if (searchTraceNodeIds.length < 1200) {
-        searchTraceNodeIds.add(current.nodeId);
+      final traceParent = parentNode[current.nodeId];
+      if (captureTrace && traceParent >= 0) {
+        searchTraceSegments.add(
+          RouteTraceSegment(
+            fromNodeId: traceParent,
+            toNodeId: current.nodeId,
+            from: GeoPoint(
+              latitude: graph.nodeLatitude(traceParent),
+              longitude: graph.nodeLongitude(traceParent),
+            ),
+            to: GeoPoint(
+              latitude: graph.nodeLatitude(current.nodeId),
+              longitude: graph.nodeLongitude(current.nodeId),
+            ),
+          ),
+        );
       }
       if (current.nodeId == targetNodeId) {
         break;
@@ -137,13 +153,7 @@ final class ShortestPathSearch {
             longitude: graph.nodeLongitude(nodeId),
           ),
       ],
-      searchTraceCoordinates: [
-        for (final nodeId in searchTraceNodeIds)
-          GeoPoint(
-            latitude: graph.nodeLatitude(nodeId),
-            longitude: graph.nodeLongitude(nodeId),
-          ),
-      ],
+      searchTraceSegments: searchTraceSegments,
       metrics: RouteMetrics(
         durationMicroseconds: math.max(1, stopwatch.elapsedMicroseconds),
         visitedNodeCount: visited,

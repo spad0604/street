@@ -16,9 +16,9 @@ final class AppConfig {
     : appName = 'RouteLab',
       defaultLocale = 'vi',
       initialCenter = const GeoPoint(latitude: 21.0285, longitude: 105.8542),
-      initialZoom = 12,
-      graphVersion = 'hanoi-inner-osm-overpass-2026-07-27',
-      regionId = 'hanoi-inner-osm',
+      initialZoom = 9.5,
+      graphVersion = 'hanoi-50km-osm-overpass-2026-08-04',
+      regionId = 'hanoi-50km-osm',
       tomTomApiKey = '',
       mapStyleUrl = '';
 

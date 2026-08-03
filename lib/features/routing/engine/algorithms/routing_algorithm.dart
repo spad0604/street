@@ -10,5 +10,6 @@ abstract interface class RoutingAlgorithm {
     required int sourceNodeId,
     required int targetNodeId,
     required RoutingCostMode costMode,
+    bool captureTrace = true,
   });
 }

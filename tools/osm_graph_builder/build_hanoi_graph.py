@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 import json
 import math
+import os
 import urllib.parse
 import urllib.request
 
 
-BBOX = (21.0180, 105.8350, 21.0450, 105.8750)
+BBOX = (20.8000, 105.5500, 21.2500, 106.0000)
+GRID_SIZE = 4
 OUTPUT = "assets/graph/hanoi_inner.roads.json"
+PBF_INPUT = os.environ.get("OSM_PBF", "/tmp/vietnam-latest.osm.pbf")
 
 HIGHWAY_SPEEDS = {
     "motorway": 80,
@@ -70,12 +73,13 @@ def is_oneway(tags):
     return 0
 
 
-def fetch_osm():
-    south, west, north, east = BBOX
+def fetch_tile(bounds, endpoint_offset):
+    south, west, north, east = bounds
+    allowed_highways = "|".join(HIGHWAY_SPEEDS)
     query = f"""
-    [out:json][timeout:60];
+    [out:json][timeout:120];
     (
-      way["highway"]({south},{west},{north},{east});
+      way["highway"~"^({allowed_highways})$"]({south},{west},{north},{east});
     );
     (._;>;);
     out body;
@@ -87,29 +91,94 @@ def fetch_osm():
         "https://overpass.openstreetmap.ru/api/interpreter",
     ]
     last_error = None
-    for endpoint in endpoints:
+    ordered_endpoints = endpoints[endpoint_offset:] + endpoints[:endpoint_offset]
+    for endpoint in ordered_endpoints:
         try:
             request = urllib.request.Request(
                 endpoint,
                 data=data,
                 headers={"User-Agent": "RouteLab local graph builder"},
             )
-            with urllib.request.urlopen(request, timeout=90) as response:
+            with urllib.request.urlopen(request, timeout=150) as response:
                 return json.loads(response.read().decode())
         except Exception as error:
             last_error = error
     raise last_error
 
 
+def fetch_osm():
+    south, west, north, east = BBOX
+    lat_step = (north - south) / GRID_SIZE
+    lon_step = (east - west) / GRID_SIZE
+    elements = {}
+    tile_count = GRID_SIZE * GRID_SIZE
+    tile_index = 0
+    for row in range(GRID_SIZE):
+        for column in range(GRID_SIZE):
+            tile_index += 1
+            tile_bounds = (
+                south + row * lat_step,
+                west + column * lon_step,
+                south + (row + 1) * lat_step,
+                west + (column + 1) * lon_step,
+            )
+            print(f"Fetching OSM tile {tile_index}/{tile_count}: {tile_bounds}", flush=True)
+            tile = fetch_tile(tile_bounds, (tile_index - 1) % 3)
+            for element in tile["elements"]:
+                elements[(element["type"], element["id"])] = element
+    return {"elements": list(elements.values())}
+
+
+def read_pbf():
+    import osmium
+
+    south, west, north, east = BBOX
+
+    class RoadHandler(osmium.SimpleHandler):
+        def __init__(self):
+            super().__init__()
+            self.raw_nodes = {}
+            self.ways = []
+
+        def way(self, way):
+            tags = dict(way.tags)
+            if not is_allowed(tags):
+                return
+            nodes = []
+            intersects = False
+            for node in way.nodes:
+                if not node.location.valid():
+                    return
+                coordinate = (node.lat, node.lon)
+                nodes.append((node.ref, coordinate))
+                if south <= node.lat <= north and west <= node.lon <= east:
+                    intersects = True
+            if not intersects:
+                return
+            for node_id, coordinate in nodes:
+                self.raw_nodes[node_id] = coordinate
+            self.ways.append({"nodes": [node_id for node_id, _ in nodes], "tags": tags})
+
+    handler = RoadHandler()
+    print(f"Reading OSM PBF {PBF_INPUT}", flush=True)
+    handler.apply_file(PBF_INPUT, locations=True, idx="flex_mem")
+    return handler.raw_nodes, handler.ways
+
+
 def main():
-    osm = fetch_osm()
-    raw_nodes = {}
-    ways = []
-    for element in osm["elements"]:
-        if element["type"] == "node":
-            raw_nodes[element["id"]] = (element["lat"], element["lon"])
-        elif element["type"] == "way" and is_allowed(element.get("tags", {})):
-            ways.append(element)
+    if os.path.exists(PBF_INPUT):
+        raw_nodes, ways = read_pbf()
+        source = "OpenStreetMap Geofabrik Vietnam PBF"
+    else:
+        osm = fetch_osm()
+        raw_nodes = {}
+        ways = []
+        for element in osm["elements"]:
+            if element["type"] == "node":
+                raw_nodes[element["id"]] = (element["lat"], element["lon"])
+            elif element["type"] == "way" and is_allowed(element.get("tags", {})):
+                ways.append(element)
+        source = "OpenStreetMap Overpass API"
 
     used_node_ids = []
     used = set()
@@ -153,10 +222,10 @@ def main():
     lats = [round(raw_nodes[node_id][0] * 10000000) for node_id in used_node_ids]
     lons = [round(raw_nodes[node_id][1] * 10000000) for node_id in used_node_ids]
     payload = {
-        "regionId": "hanoi-inner-osm",
-        "graphVersion": "hanoi-inner-osm-overpass-2026-07-27",
+        "regionId": "hanoi-50km-osm",
+        "graphVersion": "hanoi-50km-osm-overpass-2026-08-04",
         "formatVersion": 1,
-        "source": "OpenStreetMap Overpass API",
+        "source": source,
         "bounds": {
             "minLat": BBOX[0],
             "minLon": BBOX[1],

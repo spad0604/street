@@ -72,8 +72,12 @@ final class MapPage extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     IconButton.filledTonal(
-                      tooltip: 'Bật tắt traffic',
-                      onPressed: mapController.toggleTrafficOverlay,
+                      tooltip: Get.find<AppConfig>().hasTomTomApiKey
+                          ? 'Bật tắt mật độ giao thông TomTom'
+                          : 'Cần TOMTOM_API_KEY để xem mật độ giao thông',
+                      onPressed: Get.find<AppConfig>().hasTomTomApiKey
+                          ? mapController.toggleTrafficOverlay
+                          : null,
                       icon: Icon(
                         mapState.isTrafficVisible
                             ? Icons.traffic

@@ -15,7 +15,7 @@ final class RouteMapController extends GetxController {
     final mode = state.value.selectionMode;
     final result = await _snapRouteEndpoint(
       point: point,
-      maxDistanceMeters: 2500,
+      maxDistanceMeters: 500,
       label: mode == RoutePointSelectionMode.start
           ? 'Điểm bắt đầu'
           : 'Điểm đến',

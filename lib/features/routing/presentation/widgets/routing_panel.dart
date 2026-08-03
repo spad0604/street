@@ -31,8 +31,8 @@ final class RoutingPanel extends GetView<RoutingController> {
             const SizedBox(height: AppSpacing.xs),
             Text(
               mapState.hasBothEndpoints
-                  ? 'Chọn cost mode và thuật toán để benchmark tuần tự trên graph OSM.'
-                  : 'Chạm A/B rồi nhấn hoặc chạm giữ trên bản đồ để đặt điểm.',
+                  ? 'Chọn tiêu chí và thuật toán để tìm đường trên mạng phố OSM.'
+                  : 'Chạm A/B rồi chọn hai vị trí trong vùng trung tâm Hà Nội.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -77,11 +77,6 @@ final class _CostModeSelector extends GetView<RoutingController> {
           icon: Icon(Icons.schedule),
           label: Text('ETA'),
         ),
-        ButtonSegment(
-          value: RoutingCostMode.trafficTravelTime,
-          icon: Icon(Icons.traffic),
-          label: Text('Traffic'),
-        ),
       ],
       selected: {state.costMode},
       onSelectionChanged: (value) => controller.changeCostMode(value.single),
@@ -103,6 +98,7 @@ final class _AlgorithmChips extends GetView<RoutingController> {
         for (final algorithm in const [
           RoutingAlgorithmType.dijkstra,
           RoutingAlgorithmType.aStar,
+          RoutingAlgorithmType.bidirectionalDijkstra,
         ])
           FilterChip(
             avatar: Icon(algorithm.icon, size: 18),
@@ -183,8 +179,15 @@ final class _ResultList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Nhanh nhất: ${fastest.algorithm.label}',
+          'Tính nhanh nhất: ${fastest.algorithm.label}',
           style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Đường mờ là các đoạn phố thuật toán đã loang; đường đậm là tuyến tối ưu. '
+          'Khi chọn nhiều thuật toán, hoạt ảnh dùng thuật toán đầu tiên. '
+          'TomTom cho biết mật độ nhưng chưa thay đổi trọng số ETA.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: AppSpacing.sm),
         for (final result in report.results) ...[
@@ -208,7 +211,7 @@ final class _ResultList extends StatelessWidget {
                         ),
                       ),
                       if (result.algorithm == fastest.algorithm)
-                        const Badge(label: Text('Nhanh nhất')),
+                        const Badge(label: Text('Tính nhanh')),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.sm),

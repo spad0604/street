@@ -16,10 +16,7 @@ final class RoutingViewState {
 
   const RoutingViewState.idle()
     : status = AsyncStatus.idle,
-      selectedAlgorithms = const {
-        RoutingAlgorithmType.dijkstra,
-        RoutingAlgorithmType.aStar,
-      },
+      selectedAlgorithms = const {RoutingAlgorithmType.bidirectionalDijkstra},
       costMode = RoutingCostMode.freeFlowTravelTime,
       report = null,
       failure = null;
@@ -37,12 +34,13 @@ final class RoutingViewState {
     BenchmarkReport? report,
     Failure? failure,
     bool clearFailure = false,
+    bool clearReport = false,
   }) {
     return RoutingViewState(
       status: status ?? this.status,
       selectedAlgorithms: selectedAlgorithms ?? this.selectedAlgorithms,
       costMode: costMode ?? this.costMode,
-      report: report ?? this.report,
+      report: clearReport ? null : report ?? this.report,
       failure: clearFailure ? null : failure ?? this.failure,
     );
   }

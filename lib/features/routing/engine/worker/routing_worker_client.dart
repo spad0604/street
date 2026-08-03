@@ -12,6 +12,7 @@ import '../../domain/entities/graph_info.dart';
 import '../../domain/entities/route_endpoint.dart';
 import '../../domain/entities/route_metrics.dart';
 import '../../domain/entities/route_path.dart';
+import '../../domain/entities/route_trace_segment.dart';
 import '../../domain/entities/routing_algorithm_type.dart';
 import '../../domain/entities/routing_cost_mode.dart';
 import 'routing_worker.dart';
@@ -87,7 +88,7 @@ final class RoutingWorkerClient {
       'command': command,
       'payload': payload,
     });
-    return completer.future.timeout(const Duration(seconds: 10));
+    return completer.future.timeout(const Duration(seconds: 60));
   }
 
   void _handleResponse(Object? message) {
@@ -232,15 +233,31 @@ final class RoutingWorkerClient {
             longitude: Map<String, Object?>.from(value)['longitude']! as double,
           ),
       ],
-      searchTraceCoordinates: [
-        for (final value in payload['searchTraceCoordinates']! as List)
-          GeoPoint(
-            latitude:
-                Map<String, Object?>.from(value as Map)['latitude']! as double,
-            longitude: Map<String, Object?>.from(value)['longitude']! as double,
-          ),
+      searchTraceSegments: [
+        for (final value in payload['searchTraceSegments']! as List)
+          _traceSegment(Map<String, Object?>.from(value as Map)),
       ],
       metrics: _metrics(Map<String, Object?>.from(payload['metrics']! as Map)),
+    );
+  }
+
+  RouteTraceSegment _traceSegment(Map<String, Object?> payload) {
+    final from = Map<String, Object?>.from(payload['from']! as Map);
+    final to = Map<String, Object?>.from(payload['to']! as Map);
+    return RouteTraceSegment(
+      fromNodeId: payload['fromNodeId']! as int,
+      toNodeId: payload['toNodeId']! as int,
+      frontier: RouteTraceFrontier.values.byName(
+        payload['frontier']! as String,
+      ),
+      from: GeoPoint(
+        latitude: from['latitude']! as double,
+        longitude: from['longitude']! as double,
+      ),
+      to: GeoPoint(
+        latitude: to['latitude']! as double,
+        longitude: to['longitude']! as double,
+      ),
     );
   }
 

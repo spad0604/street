@@ -13,6 +13,35 @@ final class RoutingController extends GetxController {
 
   final BenchmarkSelectedAlgorithms _benchmarkSelectedAlgorithms;
   final Rx<RoutingViewState> state = const RoutingViewState.idle().obs;
+  Worker? _mapStateWorker;
+  int? _lastStartNodeId;
+  int? _lastDestinationNodeId;
+  var _revision = 0;
+
+  @override
+  void onInit() {
+    super.onInit();
+    final initialMapState = Get.find<RouteMapController>().state.value;
+    _lastStartNodeId = initialMapState.start?.nodeId;
+    _lastDestinationNodeId = initialMapState.destination?.nodeId;
+    _mapStateWorker = ever(Get.find<RouteMapController>().state, (mapState) {
+      final startNodeId = mapState.start?.nodeId;
+      final destinationNodeId = mapState.destination?.nodeId;
+      if (startNodeId == _lastStartNodeId &&
+          destinationNodeId == _lastDestinationNodeId) {
+        return;
+      }
+      _lastStartNodeId = startNodeId;
+      _lastDestinationNodeId = destinationNodeId;
+      _invalidateComputedRoute();
+    });
+  }
+
+  @override
+  void onClose() {
+    _mapStateWorker?.dispose();
+    super.onClose();
+  }
 
   Future<void> runBenchmark() async {
     final mapState = Get.find<RouteMapController>().state.value;
@@ -26,6 +55,7 @@ final class RoutingController extends GetxController {
       status: AsyncStatus.loading,
       clearFailure: true,
     );
+    final requestRevision = _revision;
     final result = await _benchmarkSelectedAlgorithms(
       source: source,
       destination: destination,
@@ -37,6 +67,7 @@ final class RoutingController extends GetxController {
         measuredRuns: 5,
       ),
     );
+    if (requestRevision != _revision) return;
     switch (result) {
       case Success(value: final report):
         state.value = state.value.copyWith(
@@ -62,10 +93,37 @@ final class RoutingController extends GetxController {
     } else {
       selected.add(algorithm);
     }
-    state.value = state.value.copyWith(selectedAlgorithms: selected);
+    _revision++;
+    state.value = state.value.copyWith(
+      selectedAlgorithms: selected,
+      status: AsyncStatus.idle,
+      clearReport: true,
+      clearFailure: true,
+    );
   }
 
   void changeCostMode(RoutingCostMode costMode) {
-    state.value = state.value.copyWith(costMode: costMode);
+    if (costMode == state.value.costMode) return;
+    _revision++;
+    state.value = state.value.copyWith(
+      costMode: costMode,
+      status: AsyncStatus.idle,
+      clearReport: true,
+      clearFailure: true,
+    );
+  }
+
+  void _invalidateComputedRoute() {
+    _revision++;
+    if (state.value.status == AsyncStatus.idle &&
+        state.value.report == null &&
+        state.value.failure == null) {
+      return;
+    }
+    state.value = state.value.copyWith(
+      status: AsyncStatus.idle,
+      clearReport: true,
+      clearFailure: true,
+    );
   }
 }

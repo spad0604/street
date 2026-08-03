@@ -4,6 +4,7 @@ final class MinHeap {
   final List<HeapEntry> _items = <HeapEntry>[];
 
   bool get isEmpty => _items.isEmpty;
+  double get minPriority => _items.first.priority;
 
   void clear() => _items.clear();
 

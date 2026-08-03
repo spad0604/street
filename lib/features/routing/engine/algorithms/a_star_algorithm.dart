@@ -16,6 +16,7 @@ final class AStarAlgorithm implements RoutingAlgorithm {
     required int sourceNodeId,
     required int targetNodeId,
     RoutingCostMode costMode = RoutingCostMode.freeFlowTravelTime,
+    bool captureTrace = true,
   }) {
     return ShortestPathSearch(
       algorithm: RoutingAlgorithmType.aStar,
@@ -26,6 +27,7 @@ final class AStarAlgorithm implements RoutingAlgorithm {
       weights: weights,
       sourceNodeId: sourceNodeId,
       targetNodeId: targetNodeId,
+      captureTrace: captureTrace,
     );
   }
 }

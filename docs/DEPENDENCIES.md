@@ -21,3 +21,14 @@ Traffic keys must be passed at run/build time and must not be committed:
 flutter run --dart-define=TOMTOM_API_KEY=<your-key>
 flutter run --dart-define=MAP_STYLE_URL=<your-maplibre-style-url>
 ```
+# Graph builder
+
+The 50 km Hanoi graph is built from a Geofabrik Vietnam `.osm.pbf` snapshot.
+The builder uses the Python `osmium` package only at build time; it is not an
+application dependency.
+
+```bash
+python3 -m pip install osmium
+OSM_PBF=/path/to/vietnam-latest.osm.pbf \
+  python3 tools/osm_graph_builder/build_hanoi_graph.py
+```

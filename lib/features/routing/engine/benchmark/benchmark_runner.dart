@@ -30,6 +30,7 @@ final class BenchmarkRunner {
           sourceNodeId: sourceNodeId,
           targetNodeId: targetNodeId,
           costMode: configuration.costMode,
+          captureTrace: false,
         );
       }
 
@@ -42,6 +43,7 @@ final class BenchmarkRunner {
             sourceNodeId: sourceNodeId,
             targetNodeId: targetNodeId,
             costMode: configuration.costMode,
+            captureTrace: i == 0,
           ),
         );
       }

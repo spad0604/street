@@ -20,12 +20,12 @@ void main() {
     expect(loadResult, isA<Success>());
 
     final sourceResult = await client.snapPoint(
-      point: const GeoPoint(latitude: 21.0285, longitude: 105.8542),
+      point: const GeoPoint(latitude: 20.82, longitude: 105.58),
       maxDistanceMeters: 900,
       label: 'A',
     );
     final destinationResult = await client.snapPoint(
-      point: const GeoPoint(latitude: 21.031, longitude: 105.875),
+      point: const GeoPoint(latitude: 21.22, longitude: 105.97),
       maxDistanceMeters: 900,
       label: 'B',
     );
@@ -36,7 +36,11 @@ void main() {
       source: (sourceResult as Success).value,
       destination: (destinationResult as Success).value,
       configuration: const BenchmarkConfiguration(
-        algorithms: [RoutingAlgorithmType.dijkstra, RoutingAlgorithmType.aStar],
+        algorithms: [
+          RoutingAlgorithmType.dijkstra,
+          RoutingAlgorithmType.aStar,
+          RoutingAlgorithmType.bidirectionalDijkstra,
+        ],
         costMode: RoutingCostMode.freeFlowTravelTime,
         warmupRuns: 1,
         measuredRuns: 3,
@@ -46,6 +50,8 @@ void main() {
     if (reportResult case ErrorResult(failure: final failure)) {
       fail(failure.debugMessage);
     }
-    expect((reportResult as Success).value.results, hasLength(2));
+    final report = (reportResult as Success).value;
+    expect(report.results, hasLength(3));
+    expect(report.isValid, isTrue, reason: report.validationMessages.join(', '));
   });
 }

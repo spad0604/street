@@ -16,6 +16,7 @@ final class DijkstraAlgorithm implements RoutingAlgorithm {
     required int sourceNodeId,
     required int targetNodeId,
     RoutingCostMode costMode = RoutingCostMode.freeFlowTravelTime,
+    bool captureTrace = true,
   }) {
     return const ShortestPathSearch(
       algorithm: RoutingAlgorithmType.dijkstra,
@@ -26,6 +27,7 @@ final class DijkstraAlgorithm implements RoutingAlgorithm {
       weights: weights,
       sourceNodeId: sourceNodeId,
       targetNodeId: targetNodeId,
+      captureTrace: captureTrace,
     );
   }
 }
